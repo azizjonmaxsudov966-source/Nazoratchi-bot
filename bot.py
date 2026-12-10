@@ -963,22 +963,85 @@ def show_main_menu(chat_id, uid=None):
     unvon = get_unvon(ball)
     level = get_level(ball)
 
-    markup = types.InlineKeyboardMarkup(row_width=1)
+    markup = types.InlineKeyboardMarkup()
     if MINI_APP_URL:
-        markup.add(types.InlineKeyboardButton(
+        markup.row(types.InlineKeyboardButton(
             "📱  Ilovani ochish", web_app=types.WebAppInfo(url=MINI_APP_URL)))
-    markup.add(types.InlineKeyboardButton("📢  Kanalga o'tish", url=KANAL_LINKI))
+    markup.row(
+        types.InlineKeyboardButton("📋 Bugungi rejalar", callback_data="menu_today"),
+        types.InlineKeyboardButton("🕌 Namoz holati", callback_data="menu_namoz"))
+    markup.row(
+        types.InlineKeyboardButton("📊 Bugungi hisobot", callback_data="quick_report"),
+        types.InlineKeyboardButton("📢 Kanal", url=KANAL_LINKI))
 
     bot.send_message(
         chat_id,
-        f"👋 Xush kelibsiz, *{name}*!\n\n"
-        f"{unvon}  ·  {level}-daraja  ·  💰 {ball} ball\n\n"
-        f"Barcha funksiyalar ilova ichida:\n"
-        f"📋 Rejalar  ·  🕌 Namoz  ·  🎯 Odatlar\n"
-        f"🗺 Orzular  ·  📊 Statistika  ·  🏆 Ball",
+        f"👋 *{name}*, xush kelibsiz!\n"
+        f"{unvon} · {level}-daraja · 💰 {ball} ball\n\n"
+        f"Rejalar, namoz, odatlar va orzularni *ilova* ichida boshqarasiz.\n"
+        f"Bu yerda esa tez ma'lumot olasiz 👇",
         reply_markup=markup,
         parse_mode="Markdown"
     )
+
+def _back_markup():
+    m = types.InlineKeyboardMarkup()
+    if MINI_APP_URL:
+        m.row(types.InlineKeyboardButton("📱 Ilovani ochish", web_app=types.WebAppInfo(url=MINI_APP_URL)))
+    m.row(types.InlineKeyboardButton("🏠 Bosh menyu", callback_data="menu_home"))
+    return m
+
+@bot.callback_query_handler(func=lambda c: c.data == "menu_home")
+@safe_callback
+def cb_menu_home(call):
+    bot.answer_callback_query(call.id)
+    show_main_menu(call.message.chat.id, call.from_user.id)
+
+@bot.callback_query_handler(func=lambda c: c.data == "menu_today")
+@safe_callback
+def cb_menu_today(call):
+    bot.answer_callback_query(call.id)
+    uid = call.from_user.id
+    conn = get_conn()
+    try:
+        rows = conn.execute(
+            "SELECT task_name,task_time,status FROM daily_tasks WHERE user_id=? AND sana=? ORDER BY task_time",
+            (uid, today_str())).fetchall()
+    finally:
+        conn.close()
+    if not rows:
+        text = "📋 *Bugungi rejalar*\n\nHozircha reja yo'q. Ilovada qo'shing 👇"
+    else:
+        lines = []
+        for r in rows:
+            icon = "✅" if r['status'] == 1 else ("❌" if r['status'] == 0 else "⏳")
+            lines.append(f"{icon} {r['task_time']} — {r['task_name']}")
+        done = sum(1 for r in rows if r['status'] == 1)
+        text = f"📋 *Bugungi rejalar* ({done}/{len(rows)})\n\n" + "\n".join(lines)
+    bot.send_message(call.message.chat.id, text, reply_markup=_back_markup(), parse_mode="Markdown")
+
+@bot.callback_query_handler(func=lambda c: c.data == "menu_namoz")
+@safe_callback
+def cb_menu_namoz(call):
+    bot.answer_callback_query(call.id)
+    uid = call.from_user.id
+    conn = get_conn()
+    try:
+        rows = conn.execute("SELECT namoz_nomi,holat FROM namoz_stats WHERE user_id=? AND sana=?",
+                            (uid, today_str())).fetchall()
+    finally:
+        conn.close()
+    holat_icon = {'oqildi': '✅ o\'qildi', 'endi_oqiyman': '⏳ endi o\'qiydi', 'qazo': '🔄 qazo'}
+    done = {r['namoz_nomi']: r['holat'] for r in rows}
+    lines = []
+    for nom in NAMOZ_KEY_MAP.values():
+        lines.append(f"{nom} — {holat_icon.get(done.get(nom), '▫️ belgilanmagan')}")
+    text = "🕌 *Bugungi namozlar*\n\n" + "\n".join(lines)
+    bot.send_message(call.message.chat.id, text, reply_markup=_back_markup(), parse_mode="Markdown")
+
+@bot.message_handler(commands=['menu'])
+def cmd_menu(message):
+    show_main_menu(message.chat.id, message.from_user.id)
 
 # Eski sub-menu funksiyalari — endi ishlatilmaydi, ilovaga yo'naltiriladi
 def _redirect_to_app(chat_id):
@@ -1010,17 +1073,12 @@ MUHIMLIK = {"🔴 Shoshilinch": "shoshilinch", "🟡 O'rta": "orta", "🟢 Oddiy
 
 def cmd_start(message):
     uid = message.from_user.id
-    markup = types.InlineKeyboardMarkup()
-    if MINI_APP_URL:
-        markup.add(types.InlineKeyboardButton("📱 Ilovani ochish", web_app=types.WebAppInfo(url=MINI_APP_URL)))
-    markup.add(types.InlineKeyboardButton("📢 Kanal", url=KANAL_LINKI))
-    bot.send_message(uid,
-        "Assalomu alaykum! 👋\n*SHAXSIY NAZORATCHI* botiga xush kelibsiz!\n\n"
-        "✅ Kunlik/Haftalik rejalar\n🕌 Namoz nazorati\n"
-        "🎯 Odatlar kuzatuvi\n🏆 Maqsad va mukofotlar\n"
-        "📿 Zikr trackeri\n🏁 Challenge tizimi\n"
-        "🛒 Ball do'koni\n💯 Intizom indeksi\n📊 AI hisobotlar",
-        reply_markup=markup, parse_mode="Markdown")
+    if not is_registered(uid):
+        bot.send_message(uid,
+            "Assalomu alaykum! 👋\n*SHAXSIY NAZORATCHI* — rejalar, namoz, odatlar va "
+            "maqsadlaringizni bir joyda nazorat qiluvchi yordamchi.\n\n"
+            "Boshlash uchun qisqa ro'yxatdan o'tamiz (1 daqiqa).",
+            parse_mode="Markdown")
     check_subscription(message)
 
 @bot.message_handler(commands=['app'])
@@ -2476,62 +2534,56 @@ def cb_namoz_stats(call):
 
 @bot.callback_query_handler(func=lambda c: c.data.startswith("namoz_"))
 
+@safe_callback
 def cb_namoz_answer(call):
-    try: bot.answer_callback_query(call.id)
-    except Exception as _e: log.debug("answer_callback_query: %s", _e)
-    try:
-        # Format: namoz_{holat}_{uid}_{nom_key}
-        # holat "endi_oqiyman" bo'lishi mumkin, nom_key "__" tutishi mumkin.
-        # uid — har doim son, shuning uchun regex bilan izlaymiz.
-        import re as _re
-        without_prefix = call.data[len("namoz_"):]  # "{holat}_{uid}_{nom_key}"
-        m = _re.search(r'_(\d+)_(.+)$', without_prefix)
-        if not m:
-            raise ValueError(f"Noto'g'ri format: {call.data!r}")
-        holat   = without_prefix[:m.start()]   # "oqildi" / "qazo" / "endi_oqiyman"
-        uid     = int(m.group(1))
-        nom_key = m.group(2)
-        nom     = nom_key.replace("__", " ")
-    except Exception as e:
-        log.exception("cb_namoz_answer parse xato: %s", call.data)
+    log.info("[CALLBACK] namoz data=%r from=%s", call.data, call.from_user.id)
+    # Format: namoz_{holat}_{uid}_{nom_key}; holat "endi_oqiyman" bo'lishi mumkin.
+    m = re.search(r'^namoz_(.+?)_(\d+)_(.+)$', call.data)
+    if not m:
+        bot.answer_callback_query(call.id, "⚠️ Tugma eskirgan, ilovadan belgilang.", show_alert=True)
+        return
+    holat, uid, nom = m.group(1), int(m.group(2)), m.group(3).replace("__", " ")
+    if holat not in NAMOZ_BALL:
+        bot.answer_callback_query(call.id, "⚠️ Noma'lum javob.", show_alert=True)
+        return
+    if call.from_user.id != uid:
+        bot.answer_callback_query(call.id, "⛔ Bu xabar sizga tegishli emas.", show_alert=True)
         return
 
+    conn = get_conn()
     try:
-        conn = get_conn()
-        # Dublikat oldini olamiz
+        today = today_str()
         existing = conn.execute(
-            "SELECT id FROM namoz_stats WHERE user_id=? AND namoz_nomi=? AND sana=?",
-            (uid, nom, today_str())).fetchone()
+            "SELECT id,holat FROM namoz_stats WHERE user_id=? AND namoz_nomi=? AND sana=?",
+            (uid, nom, today)).fetchone()
+        if existing and existing['holat'] == holat:
+            bot.answer_callback_query(call.id, "ℹ️ Bu javob allaqachon qabul qilingan.")
+            return
         if existing:
+            # Oldingi javob ballini qaytarib olamiz (ball ko'paytirib bo'lmasin)
+            add_ball_conn(conn, uid, -NAMOZ_BALL.get(existing['holat'], 0))
             conn.execute("UPDATE namoz_stats SET holat=? WHERE id=?", (holat, existing['id']))
         else:
-            conn.execute(
-                "INSERT INTO namoz_stats (user_id,namoz_nomi,sana,holat) VALUES (?,?,?,?)",
-                (uid, nom, today_str(), holat))
+            conn.execute("INSERT INTO namoz_stats (user_id,namoz_nomi,sana,holat) VALUES (?,?,?,?)",
+                         (uid, nom, today, holat))
+        add_ball_conn(conn, uid, NAMOZ_BALL[holat])
         conn.commit()
+    finally:
         conn.close()
-    except Exception as e:
-        log.exception("cb_namoz_answer DB xato")
-        bot.send_message(uid, "❌ Xatolik yuz berdi.")
-        return
 
+    ball = NAMOZ_BALL[holat]
     if holat == "oqildi":
-        text = f"✅ Barakalla! *{nom}* o'qildi! +10 ball 💰"
-        add_ball(uid, 10)
+        text = f"✅ Barakalla! {nom} o'qildi! +{ball} ball 💰"
     elif holat == "endi_oqiyman":
-        text = f"⏳ *{nom}* namozini o'qing! +3 ball"
-        add_ball(uid, 3)
+        text = f"⏳ {nom} namozini o'qing! +{ball} ball"
     else:
-        text = f"🔄 *{nom}* qazo sifatida belgilandi. +2 ball"
-        add_ball(uid, 2)
-
+        text = f"🔄 {nom} qazo sifatida belgilandi. +{ball} ball"
+    bot.answer_callback_query(call.id, text)
     try:
-        bot.edit_message_text(text, call.message.chat.id, call.message.message_id,
-                              parse_mode="Markdown")
+        bot.edit_message_text(text, call.message.chat.id, call.message.message_id)
     except Exception as e:
         log.debug("edit_message_text: %s", e)
-        try: bot.send_message(uid, text, parse_mode="Markdown")
-        except Exception as e2: log.debug("send_message fallback: %s", e2)
+        bot.send_message(uid, text)
 
 # -----------------------------------------------------------------------
 # 📝 KUNLIK REJA
@@ -3190,25 +3242,47 @@ def back_main(message):
 
 @bot.callback_query_handler(func=lambda c: c.data.startswith("done_") or c.data.startswith("not_"))
 
+@safe_callback
 def cb_task_answer(call):
-    try: bot.answer_callback_query(call.id)
-    except Exception as _e: log.debug("answer_callback_query: %s", _e)
-    parts = call.data.split("_")
-    action = parts[0]; uid = int(parts[1]); tid = int(parts[2])
-    status = 1 if action == "done" else 0
+    log.info("[CALLBACK] task data=%r from=%s", call.data, call.from_user.id)
+    m = re.match(r'^(done|not)_(\d+)_(\d+)$', call.data)
+    if not m:
+        # masalan "done_challenges" — boshqa handlerga tegishli, bu yerga tushmasligi kerak
+        bot.answer_callback_query(call.id, "⚠️ Tugma eskirgan.", show_alert=True)
+        return
+    action, uid, tid = m.group(1), int(m.group(2)), int(m.group(3))
+    if call.from_user.id != uid:
+        bot.answer_callback_query(call.id, "⛔ Bu xabar sizga tegishli emas.", show_alert=True)
+        return
+
     conn = get_conn()
-    conn.execute("UPDATE daily_tasks SET status=? WHERE id=?", (status, tid))
-    conn.commit(); conn.close()
-    if action == "done":
-        add_ball(uid, 15)
-        text = "✅ Zo'r! Vazifa bajarildi. +15 ball! 💰"
-    else:
-        # Jarima: -5 ball
-        add_ball(uid, -5)
-        text = "❌ Vazifa bajarilmadi. -5 ball. Ertaga urinib ko'ring!"
+    try:
+        row = conn.execute("SELECT task_name,status FROM daily_tasks WHERE id=? AND user_id=?",
+                           (tid, uid)).fetchone()
+        if not row:
+            bot.answer_callback_query(call.id, "ℹ️ Bu reja topilmadi (o'chirilgan bo'lishi mumkin).", show_alert=True)
+            return
+        if row['status'] is not None:
+            # Allaqachon javob berilgan (yoki ilovada belgilangan) — ball ikki marta berilmaydi
+            bot.answer_callback_query(call.id, "ℹ️ Bu reja allaqachon belgilangan.")
+            try: bot.edit_message_reply_markup(call.message.chat.id, call.message.message_id, reply_markup=None)
+            except Exception as e: log.debug("markup olib tashlash: %s", e)
+            return
+        if action == "done":
+            conn.execute("UPDATE daily_tasks SET status=1, verified=1 WHERE id=?", (tid,))
+            add_ball_conn(conn, uid, 15)
+            text = f"✅ Zo'r! «{row['task_name']}» bajarildi. +15 ball! 💰"
+        else:
+            conn.execute("UPDATE daily_tasks SET status=0, verified=1 WHERE id=?", (tid,))
+            add_ball_conn(conn, uid, -5)
+            text = f"❌ «{row['task_name']}» bajarilmadi. -5 ball. Ertaga urinib ko'ring!"
+        conn.commit()
+    finally:
+        conn.close()
+    bot.answer_callback_query(call.id, text[:200])
     try: bot.edit_message_text(text, call.message.chat.id, call.message.message_id)
     except Exception as e:
-        log.debug("Xatolik: %s", e)
+        log.debug("edit_message_text: %s", e)
         bot.send_message(uid, text)
 
 # -----------------------------------------------------------------------
@@ -3468,7 +3542,7 @@ def _run_scheduler_minute(now, current_time, conn):
 # -----------------------------------------------------------------------
 from urllib.parse import parse_qsl, urlparse
 
-api = Flask(__name__, static_folder='.', static_url_path='')
+api = Flask(__name__, static_folder=None)
 
 # 🔒 CORS — frontend (index.html) shu serverning o'zidan xizmat qiladi,
 # shuning uchun aslida CORS shart emas. Faqat MINI_APP_URL domeniga
@@ -3778,6 +3852,7 @@ def api_dream_achieve():
         add_ball_conn(conn, uid, 100)
     else:
         conn.execute("UPDATE dreams SET status='active',achieved_at=NULL WHERE id=?", (did,))
+        add_ball_conn(conn, uid, -100)
     conn.commit()
     return jsonify({"ok": True})
 
@@ -3826,6 +3901,7 @@ def api_task_toggle():
     else:
         conn.execute("UPDATE daily_tasks SET status=1, verified=1 WHERE id=?", (tid,))
         add_ball_conn(conn, uid, 15)
+    # (toggle har doim +15/-15 — netto nol; farming faqat qo'shish/o'chirish orqali edi)
     conn.commit()
     return jsonify({"ok": True})
 
@@ -3836,6 +3912,10 @@ def api_task_delete():
     if uid is None: return jsonify({"error": "unauthorized"}), 401
     tid = (request.get_json(force=True) or {}).get('id')
     conn = request_db()
+    row = conn.execute("SELECT status FROM daily_tasks WHERE id=? AND user_id=?", (tid, uid)).fetchone()
+    if row and row['status'] == 1:
+        # Bajarilgan reja o'chirilsa, olingan ball qaytarib olinadi (farming oldini olish)
+        add_ball_conn(conn, uid, -15)
     conn.execute("DELETE FROM daily_tasks WHERE id=? AND user_id=?", (tid, uid))
     conn.commit()
     return jsonify({"ok": True})
@@ -3853,9 +3933,10 @@ def api_namoz_times():
         if not v: return jsonify({"error": "invalid"}), 400
         vals[n] = v
     conn = request_db()
+    first_time = conn.execute("SELECT 1 FROM namoz_times WHERE user_id=?", (uid,)).fetchone() is None
     conn.execute("INSERT OR REPLACE INTO namoz_times (user_id,bomdod,peshin,asr,shom,xufton,saved_at) VALUES (?,?,?,?,?,?,?)",
                  (uid, vals['bomdod'],vals['peshin'],vals['asr'],vals['shom'],vals['xufton'], today_str()))
-    add_ball_conn(conn, uid, 5)
+    if first_time: add_ball_conn(conn, uid, 5)
     conn.commit()
     return jsonify({"ok": True})
 
@@ -3879,7 +3960,7 @@ def api_namoz_times_save():
         return jsonify({"error": "invalid"}), 400
     conn.execute("INSERT OR REPLACE INTO namoz_times (user_id,bomdod,peshin,asr,shom,xufton,saved_at) VALUES (?,?,?,?,?,?,?)",
                  (uid, vals['bomdod'],vals['peshin'],vals['asr'],vals['shom'],vals['xufton'], today_str()))
-    add_ball_conn(conn, uid, 5)
+    if not existing: add_ball_conn(conn, uid, 5)
     conn.commit()
     return jsonify({"ok": True})
 
@@ -4226,7 +4307,7 @@ def api_store_buy():
     item_id = (request.get_json(force=True) or {}).get('id')
     conn = request_db()
     item = conn.execute(
-        "SELECT id,name,ball_cost AS price,item_type,required_level "
+        "SELECT id,name,item_key,ball_cost AS price,item_type,required_level "
         "FROM store_items WHERE id=? AND active=1", (item_id,)).fetchone()
     if not item: return jsonify({"error": "not_found"}), 404
     already = conn.execute("SELECT id FROM user_items WHERE user_id=? AND item_id=?", (uid, item_id)).fetchone()
@@ -4238,13 +4319,14 @@ def api_store_buy():
     if urow['ball'] < item['price']:
         return jsonify({"error": "insufficient_ball"}), 400
     add_ball_conn(conn, uid, -item['price'])
-    conn.execute("INSERT INTO user_items (user_id,item_id,bought_at) VALUES (?,?,?)", (uid, item_id, today_str()))
+    conn.execute("INSERT INTO user_items (user_id,item_id,item_type,item_key,purchased_at) VALUES (?,?,?,?,?)",
+                 (uid, item_id, item['item_type'], item['item_key'], today_str()))
     if item['item_type'] == 'avatar_style':
-        conn.execute("UPDATE avatar SET style=? WHERE user_id=?", (item['name'], uid))
+        conn.execute("UPDATE avatar SET style=? WHERE user_id=?", (item['item_key'], uid))
     elif item['item_type'] == 'frame':
-        conn.execute("UPDATE avatar SET frame=? WHERE user_id=?", (item['name'], uid))
+        conn.execute("UPDATE avatar SET frame=? WHERE user_id=?", (item['item_key'], uid))
     elif item['item_type'] == 'badge':
-        conn.execute("UPDATE avatar SET badge=? WHERE user_id=?", (item['name'], uid))
+        conn.execute("UPDATE avatar SET badge=? WHERE user_id=?", (item['item_key'], uid))
     conn.commit()
     return jsonify({"ok": True})
 
@@ -4349,6 +4431,19 @@ def run_bot_polling():
 # -----------------------------------------------------------------------
 if __name__ == "__main__":
     log.info("✅ Shaxsiy Nazoratchi bot ishga tushmoqda (UTC+5)")
+
+    # 0) Buyruqlar menyusi va "Ilova" tugmasi (chat pastidagi menyu)
+    try:
+        bot.set_my_commands([
+            types.BotCommand("menu", "🏠 Bosh menyu"),
+            types.BotCommand("app", "📱 Ilovani ochish"),
+            types.BotCommand("start", "🔄 Qayta boshlash"),
+        ])
+        if MINI_APP_URL:
+            bot.set_chat_menu_button(menu_button=types.MenuButtonWebApp(
+                type="web_app", text="📱 Ilova", web_app=types.WebAppInfo(url=MINI_APP_URL)))
+    except Exception as e:
+        log.warning("Menyu tugmalarini o'rnatib bo'lmadi: %s", e)
 
     # 1) Scheduler — fon thread'i
     t_sched = threading.Thread(target=schedule_checker, daemon=True, name="scheduler")
