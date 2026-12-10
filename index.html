@@ -8,11 +8,11 @@
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
 :root{
-  /* Fon #131B2B, yozuv #F3E4C9 — qolgan ranglar shulardan hosil qilingan */
-  --bg:#131B2B; --s1:#1B2538; --s2:#243049; --s3:#2F3D5A;
+  /* Fon #021526, yozuv #F3E4C9 — qolgan ranglar shulardan hosil qilingan */
+  --bg:#021526; --s1:#0A2036; --s2:#112C47; --s3:#1B3B5C;
   --b:rgba(243,228,201,.10); --b2:rgba(243,228,201,.05);
   --ac:#F3E4C9; --ac2:#D9C8A8; --ac-r:243,228,201;
-  --on-ac:#131B2B;
+  --on-ac:#021526;
   --gr:#7CC49A; --gr-r:124,196,154;
   --am:#E3B96A; --am-r:227,185,106;
   --rd:#E58077; --rd-r:229,128,119;
@@ -769,7 +769,7 @@ async function apiPost(path,body={}){
 
 // ═══ THEME ═══
 function applyTheme(){
-  const bg='#131B2B';
+  const bg='#021526';
   try{if(tg){tg.setHeaderColor(bg);tg.setBackgroundColor(bg);}}catch(e){}
 }
 
