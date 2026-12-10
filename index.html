@@ -287,6 +287,15 @@ body{font-family:var(--fn);font-size:15px;background:var(--bg);color:var(--t1);m
   <button class="ov-btn" id="btnRetry">Qayta urinish</button>
 </div>
 
+<!-- MAJBURIY OBUNA -->
+<div class="ov hidden" id="ovSub" style="z-index:600">
+  <div style="font-size:38px">📢</div>
+  <div class="ov-title">Kanalga a'zo bo'ling</div>
+  <div class="ov-sub">Ilovadan foydalanish uchun avval kanalimizga a'zo bo'lishingiz kerak.</div>
+  <a class="ov-btn" id="subLink" href="#" target="_blank" rel="noopener" style="text-decoration:none">📢 Kanalga o'tish</a>
+  <button class="ov-btn" id="btnSubCheck">✅ A'zo bo'ldim</button>
+</div>
+
 <!-- HEADER -->
 <div class="hdr">
   <div class="hdr-name" id="hdrName">Nazoratchi</div>
@@ -756,14 +765,26 @@ function closeModal(id){
 }
 
 // ═══ API ═══
+let subBlocked=false;
+function showSubWall(link){
+  subBlocked=true;
+  const a=$('subLink'); if(a&&link) a.href=link;
+  ['ovLoad','ovErr'].forEach(i=>{const el=$(i);if(el)el.classList.add('hidden');});
+  $('ovSub').classList.remove('hidden');
+}
+async function apiFail(r){
+  const e=await r.json().catch(()=>({}));
+  if(r.status===403&&e.error==='subscription_required') showSubWall(e.link);
+  throw new Error(e.error||'HTTP '+r.status);
+}
 async function apiGet(path,params={}){
   const p=new URLSearchParams({...params,init_data:initData});
-  const r=await fetch(path+'?'+p); if(!r.ok){const e=await r.json().catch(()=>({}));throw new Error(e.error||'HTTP '+r.status);}
+  const r=await fetch(path+'?'+p); if(!r.ok) await apiFail(r);
   return r.json();
 }
 async function apiPost(path,body={}){
   const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,init_data:initData})});
-  if(!r.ok){const e=await r.json().catch(()=>({}));throw new Error(e.error||'HTTP '+r.status);}
+  if(!r.ok) await apiFail(r);
   return r.json();
 }
 
@@ -1595,6 +1616,7 @@ document.addEventListener('click',function(e){
 });
 
 // Retry
+$('btnSubCheck').addEventListener('click',()=>{location.reload();});
 $('btnRetry').addEventListener('click',()=>{$('ovErr').classList.add('hidden');$('ovLoad').classList.remove('hidden');init();});
 
 // ═══ INIT ═══
@@ -1617,6 +1639,7 @@ async function init(){
   }catch(e){
     clearTimeout(timeout);
     if(loadEl) loadEl.classList.add('hidden');
+    if(subBlocked) return;  // obuna oynasi allaqachon ko'rsatilgan
     if(errEl) errEl.classList.remove('hidden');
     if(errTxt) errTxt.textContent=!initData?'Ilovani Telegram orqali oching.':'Xatolik: '+(e.message||'Ulanib bo\'lmadi');
   }

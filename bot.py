@@ -1015,6 +1015,7 @@ def cb_menu_home(call):
 def cb_menu_today(call):
     bot.answer_callback_query(call.id)
     uid = call.from_user.id
+    if not require_sub(uid, call.message.chat.id): return
     conn = get_conn()
     try:
         rows = conn.execute(
@@ -1038,6 +1039,7 @@ def cb_menu_today(call):
 def cb_menu_namoz(call):
     bot.answer_callback_query(call.id)
     uid = call.from_user.id
+    if not require_sub(uid, call.message.chat.id): return
     conn = get_conn()
     try:
         rows = conn.execute("SELECT namoz_nomi,holat FROM namoz_stats WHERE user_id=? AND sana=?",
@@ -1054,6 +1056,7 @@ def cb_menu_namoz(call):
 
 @bot.message_handler(commands=['menu'])
 def cmd_menu(message):
+    if not require_sub(message.from_user.id, message.chat.id): return
     show_main_menu(message.chat.id, message.from_user.id)
 
 # Eski sub-menu funksiyalari — endi ishlatilmaydi, ilovaga yo'naltiriladi
@@ -1098,6 +1101,7 @@ def cmd_start(message):
 
 def cmd_app(message):
     uid = message.from_user.id
+    if not require_sub(uid, message.chat.id): return
     if not MINI_APP_URL:
         bot.send_message(uid, "⚠️ Mini App hali sozlanmagan."); return
     markup = types.InlineKeyboardMarkup()
@@ -1141,6 +1145,7 @@ def cb_quick_report(call):
     try: bot.answer_callback_query(call.id)
     except Exception as _e: log.debug("answer_callback_query: %s", _e)
     uid = call.from_user.id
+    if not require_sub(uid, call.message.chat.id): return
     try:
         report = generate_ai_report(uid)
         bot.send_message(uid, report, parse_mode="Markdown")
@@ -1181,24 +1186,51 @@ def cb_cancel_reset(call):
         return
     bot.edit_message_text("❌ Bekor qilindi.", call.message.chat.id, call.message.message_id)
 
-def check_subscription(message):
-    uid = message.from_user.id
+_sub_cache = {}  # uid -> (obuna_bormi, vaqt)
+
+def is_subscribed(uid):
+    """Kanalga a'zolikni tekshiradi (natija keshlanadi: a'zo bo'lsa 5 daqiqa,
+    bo'lmasa 20 soniya). Adminlar tekshiruvsiz o'tadi. Telegram API xato
+    bersa (masalan bot kanalda admin emas) — foydalanuvchi bloklanmaydi, lekin
+    logga ogohlantirish yoziladi."""
+    if is_admin(uid):
+        return True
+    now = time.time()
+    cached = _sub_cache.get(uid)
+    if cached and now - cached[1] < (300 if cached[0] else 20):
+        return cached[0]
     try:
         status = bot.get_chat_member(KANAL_ID, uid).status
-        subscribed = status in ['member','administrator','creator']
+        ok = status in ('member', 'administrator', 'creator')
     except Exception as e:
-        log.debug("Xatolik: %s", e)
-        subscribed = True
-    if subscribed:
+        log.warning("Obunani tekshirib bo'lmadi (bot %s kanalida ADMIN bo'lishi shart): %s", KANAL_ID, e)
+        return True
+    _sub_cache[uid] = (ok, now)
+    return ok
+
+def send_sub_prompt(chat_id):
+    markup = types.InlineKeyboardMarkup()
+    markup.add(types.InlineKeyboardButton("📢 Kanalga a'zo bo'lish", url=KANAL_LINKI))
+    markup.add(types.InlineKeyboardButton("✅ A'zo bo'ldim", callback_data="check_sub"))
+    bot.send_message(chat_id, "⚠️ Botdan foydalanish uchun avval kanalga a'zo bo'ling, so'ng «A'zo bo'ldim» tugmasini bosing:",
+                     reply_markup=markup)
+
+def require_sub(uid, chat_id):
+    """True — a'zo, davom etish mumkin. False — obuna so'raldi."""
+    if is_subscribed(uid):
+        return True
+    send_sub_prompt(chat_id)
+    return False
+
+def check_subscription(message):
+    uid = message.from_user.id
+    if is_subscribed(uid):
         if is_registered(uid):
             show_main_menu(uid)
         else:
             ask_name(message)
     else:
-        markup = types.InlineKeyboardMarkup()
-        markup.add(types.InlineKeyboardButton("📢 Kanalga a'zo bo'lish", url=KANAL_LINKI))
-        markup.add(types.InlineKeyboardButton("✅ A'zo bo'ldim", callback_data="check_sub"))
-        bot.send_message(uid, "⚠️ Botdan foydalanish uchun avval kanalga a'zo bo'ling:", reply_markup=markup)
+        send_sub_prompt(uid)
 
 @bot.callback_query_handler(func=lambda c: c.data == "check_sub")
 @safe_callback
@@ -1211,12 +1243,8 @@ def cb_check_sub(call):
     # call.message — bot xabari, uning from_user = bot.
     # Foydalanuvchi ID'si call.from_user.id orqali olinadi.
     uid = call.from_user.id
-    try:
-        status = bot.get_chat_member(KANAL_ID, uid).status
-        subscribed = status in ['member', 'administrator', 'creator']
-    except Exception as e:
-        log.debug("get_chat_member xato: %s", e)
-        subscribed = True  # Shubhali holatda ruxsat beramiz
+    _sub_cache.pop(uid, None)  # yangi tekshiruv — keshni o'chiramiz
+    subscribed = is_subscribed(uid)
     if subscribed:
         if is_registered(uid):
             show_main_menu(uid)
@@ -3652,6 +3680,22 @@ def ensure_user(uid, name):
         conn.execute("INSERT INTO users (user_id,name,registered,ball) VALUES (?,?,1,0)", (uid, name))
         conn.execute("INSERT OR IGNORE INTO avatar (user_id) VALUES (?)", (uid,))
         conn.commit()
+
+@api.before_request
+def enforce_channel_subscription():
+    """Mini App API: kanalga a'zo bo'lmagan foydalanuvchiga 403 qaytaradi."""
+    if not request.path.startswith('/api/'):
+        return None
+    if request.method == 'GET':
+        init_data = request.args.get('init_data')
+    else:
+        init_data = (request.get_json(silent=True) or {}).get('init_data')
+    user = validate_init_data(init_data)
+    if not user:
+        return None  # autentifikatsiyani endpointning o'zi 401 bilan rad etadi
+    if not is_subscribed(user['id']):
+        return jsonify({"error": "subscription_required", "link": KANAL_LINKI}), 403
+    return None
 
 def get_request_user():
     if request.method == 'GET':
