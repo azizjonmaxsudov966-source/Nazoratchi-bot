@@ -8,23 +8,16 @@
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
 :root{
-  --bg:#252b40; --s1:#2e3552; --s2:#38405e; --s3:#424d6e;
-  --b:rgba(240,240,219,.08); --b2:rgba(240,240,219,.04);
-  --ac:#7b9ab5; --ac2:#5e7f9a; --ac-r:123,154,181;
-  --gr:#4caf7d; --gr-r:76,175,125;
-  --am:#c8a96e; --am-r:200,169,110;
-  --rd:#d9615a; --rd-r:217,97,90;
-  --t1:#f0f0db; --t2:#acbac4; --t3:#6b7d8c;
+  /* Fon #131B2B, yozuv #F3E4C9 — qolgan ranglar shulardan hosil qilingan */
+  --bg:#131B2B; --s1:#1B2538; --s2:#243049; --s3:#2F3D5A;
+  --b:rgba(243,228,201,.10); --b2:rgba(243,228,201,.05);
+  --ac:#F3E4C9; --ac2:#D9C8A8; --ac-r:243,228,201;
+  --on-ac:#131B2B;
+  --gr:#7CC49A; --gr-r:124,196,154;
+  --am:#E3B96A; --am-r:227,185,106;
+  --rd:#E58077; --rd-r:229,128,119;
+  --t1:#F3E4C9; --t2:#C9BBA0; --t3:#8C8672;
   --r:12px; --rs:8px; --fn:'Inter',sans-serif;
-}
-[data-theme=light]{
-  --bg:#f0f0db; --s1:#fff; --s2:#e8e8cc; --s3:#deded0;
-  --b:rgba(48,54,79,.1); --b2:rgba(48,54,79,.05);
-  --ac:#30364f; --ac2:#252b40; --ac-r:48,54,79;
-  --gr:#2e7d5a; --gr-r:46,125,90;
-  --am:#8a6a1e; --am-r:138,106,30;
-  --rd:#b03030; --rd-r:176,48,48;
-  --t1:#30364f; --t2:#5a6680; --t3:#8a9ab0;
 }
 *,*::before,*::after{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{font-family:var(--fn);font-size:15px;background:var(--bg);color:var(--t1);min-height:100vh;overflow-x:hidden;-webkit-font-smoothing:antialiased;transition:background .2s,color .2s}
@@ -52,7 +45,7 @@ body{font-family:var(--fn);font-size:15px;background:var(--bg);color:var(--t1);m
 .chip-row{display:flex;gap:7px;flex-wrap:wrap}
 .chip{padding:5px 12px;background:var(--s2);border:1px solid var(--b);border-radius:20px;font-size:12px;font-weight:500;color:var(--t2);cursor:pointer;transition:all .15s;white-space:nowrap}
 .chip.on{background:rgba(var(--ac-r),.15);border-color:rgba(var(--ac-r),.4);color:var(--ac);font-weight:600}
-.mbtn{width:100%;padding:13px;background:var(--ac);border:none;border-radius:var(--rs);color:#fff;font-family:var(--fn);font-size:14px;font-weight:600;cursor:pointer;margin-top:6px;transition:opacity .15s}
+.mbtn{width:100%;padding:13px;background:var(--ac);border:none;border-radius:var(--rs);color:var(--on-ac);font-family:var(--fn);font-size:14px;font-weight:600;cursor:pointer;margin-top:6px;transition:opacity .15s}
 .mbtn:active{opacity:.85}
 .mbtn.ghost{background:var(--s2);color:var(--t1);border:1px solid var(--b)}
 .mbtn.danger{background:rgba(var(--rd-r),.12);color:var(--rd)}
@@ -179,7 +172,7 @@ body{font-family:var(--fn);font-size:15px;background:var(--bg);color:var(--t1);m
 .tab.on{background:rgba(var(--ac-r),.12);border-color:rgba(var(--ac-r),.3);color:var(--ac);font-weight:600}
 
 /* ADD BTN */
-.add-btn{width:100%;background:var(--ac);border:none;border-radius:var(--rs);color:#fff;font-size:14px;font-weight:600;padding:12px;cursor:pointer;margin-bottom:10px;transition:opacity .15s;font-family:var(--fn)}
+.add-btn{width:100%;background:var(--ac);border:none;border-radius:var(--rs);color:var(--on-ac);font-size:14px;font-weight:600;padding:12px;cursor:pointer;margin-bottom:10px;transition:opacity .15s;font-family:var(--fn)}
 .add-btn:active{opacity:.85}
 
 /* STORE */
@@ -246,7 +239,7 @@ body{font-family:var(--fn);font-size:15px;background:var(--bg);color:var(--t1);m
 .hm-cell.l4{background:var(--ac)}
 
 /* FAB */
-.fab{position:fixed;bottom:76px;right:16px;z-index:200;width:50px;height:50px;border-radius:50%;background:var(--ac);border:none;color:#fff;font-size:24px;cursor:pointer;box-shadow:0 4px 16px rgba(var(--ac-r),.4);display:none;align-items:center;justify-content:center;transition:.15s}
+.fab{position:fixed;bottom:76px;right:16px;z-index:200;width:50px;height:50px;border-radius:50%;background:var(--ac);border:none;color:var(--on-ac);font-size:24px;cursor:pointer;box-shadow:0 4px 16px rgba(var(--ac-r),.4);display:none;align-items:center;justify-content:center;transition:.15s}
 .fab:active{transform:scale(.92)}
 .fab.show{display:flex}
 </style>
@@ -416,13 +409,6 @@ body{font-family:var(--fn);font-size:15px;background:var(--bg);color:var(--t1);m
   <!-- Sozlamalar -->
   <div id="sub-sozlamalar" style="display:none">
     <div class="card">
-      <div class="card-lbl">Ko'rinish</div>
-      <div class="set-row">
-        <span>Yorug' fon</span>
-        <label class="sw"><input type="checkbox" id="themeToggle"><span class="sw-sl"></span></label>
-      </div>
-    </div>
-    <div class="card">
       <div class="card-lbl">Jins</div>
       <div class="chip-row" id="genderChips">
         <div class="chip" data-val="erkak">👨 Erkak</div>
@@ -466,7 +452,7 @@ body{font-family:var(--fn);font-size:15px;background:var(--bg);color:var(--t1);m
     <div class="int-card" id="intizomCard" style="display:none">
       <div class="int-ring">
         <svg width="64" height="64" viewBox="0 0 64 64">
-          <circle cx="32" cy="32" r="26" fill="none" stroke="rgba(255,255,255,.06)" stroke-width="5"/>
+          <circle cx="32" cy="32" r="26" fill="none" stroke="rgba(243,228,201,.08)" stroke-width="5"/>
           <circle class="ring-track" cx="32" cy="32" r="26" fill="none" stroke="var(--ac)" stroke-width="5" stroke-linecap="round"/>
         </svg>
         <div class="int-center">
@@ -729,9 +715,8 @@ async function apiPost(path,body={}){
 }
 
 // ═══ THEME ═══
-function applyTheme(t){
-  document.documentElement.setAttribute('data-theme',t==='light'?'light':'dark');
-  const bg=t==='light'?'#f0f0db':'#252b40';
+function applyTheme(){
+  const bg='#131B2B';
   try{if(tg){tg.setHeaderColor(bg);tg.setBackgroundColor(bg);}}catch(e){}
 }
 
@@ -984,8 +969,6 @@ function renderRewards(){
 function renderSettings(){
   if(!S) return;
   const u=S.user||{};
-  const toggle=$('themeToggle');
-  if(toggle) toggle.checked=u.theme==='light';
   document.querySelectorAll('#genderChips .chip').forEach(c=>{
     c.classList.toggle('on',c.dataset.val===u.gender);
   });
@@ -1159,9 +1142,8 @@ async function loadTrend(){
     const days=d.days||[];
     const canvas=$('trendCanvas'); if(!canvas) return;
     canvas.width=Math.max(canvas.parentElement.clientWidth||300,days.length*22);
-    const isDark=document.documentElement.getAttribute('data-theme')!=='light';
-    const grid=isDark?'rgba(255,255,255,.07)':'rgba(0,0,0,.08)';
-    const txt=isDark?'rgba(240,240,219,.5)':'rgba(48,54,79,.5)';
+    const grid='rgba(243,228,201,.08)';
+    const txt='rgba(243,228,201,.55)';
     if(_trendChart){_trendChart.destroy();_trendChart=null;}
     _trendChart=new Chart(canvas,{
       type:'line',
@@ -1286,12 +1268,6 @@ async function buyItem(id){
   try{await apiPost('/api/store/buy',{id});await refresh();loadStore();toast('✅ Sotib olindi!');}
   catch(e){toast(e.message==='insufficient_ball'?'❌ Ball yetarli emas':e.message==='level_too_low'?'🔒 Daraja yetarli emas':'❌ '+e.message);}
 }
-async function toggleTheme(){
-  const cur=S?.user?.theme||'dark', next=cur==='dark'?'light':'dark';
-  applyTheme(next);
-  try{await apiPost('/api/settings',{theme:next});await refresh();}
-  catch(e){toast('❌ '+e.message);}
-}
 async function setGender(val){
   try{await apiPost('/api/settings',{gender:val});await refresh();renderSettings();toast('✅ Saqlandi!');}
   catch(e){toast('❌ '+e.message);}
@@ -1307,7 +1283,7 @@ async function saveDayEnd(){
 // ═══ LOAD DATA ═══
 async function loadData(){
   S=await apiGet('/api/data');
-  applyTheme(S.user?.theme||'dark');
+  applyTheme();
 }
 async function refresh(){
   try{S=await apiGet('/api/data');renderAll();}catch(e){console.warn('refresh:',e);}
@@ -1390,16 +1366,11 @@ document.addEventListener('click',function(e){
     completeGoal:()=>completeGoal(id),
     buyReward:()=>buyReward(id),
     buyItem:()=>buyItem(id),
-    toggleTheme:()=>toggleTheme(),
     saveDayEnd:()=>saveDayEnd(),
   };
   if(A[action]) A[action]();
 });
 
-// Theme toggle (checkbox)
-document.addEventListener('change',function(e){
-  if(e.target.id==='themeToggle') toggleTheme();
-});
 
 // Backdrop tap — modal yopish
 document.addEventListener('click',function(e){
@@ -1413,7 +1384,7 @@ $('btnRetry').addEventListener('click',()=>{$('ovErr').classList.add('hidden');$
 async function init(){
   const loadEl=$('ovLoad'), errEl=$('ovErr'), errTxt=$('ovErrTxt');
   if(tg){try{tg.ready();tg.expand();initData=tg.initData||'';}catch(e){console.warn(e);}}
-  applyTheme(tg?.colorScheme==='light'?'light':'dark');
+  applyTheme();
 
   const timeout=setTimeout(()=>{
     if(loadEl) loadEl.classList.add('hidden');
