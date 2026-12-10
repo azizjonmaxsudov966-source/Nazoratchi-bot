@@ -104,6 +104,20 @@ def safe_callback(func):
                 pass
     return wrapper
 
+def safe_callback_msg(func):
+    """safe_callback ning oddiy xabar (message) handlerlari uchun varianti."""
+    @functools.wraps(func)
+    def wrapper(message):
+        try:
+            func(message)
+        except Exception:
+            log.exception("Xabar handleri xatosi [%s]", func.__name__)
+            try:
+                bot.send_message(message.chat.id, "⚠️ Xatolik yuz berdi. Qaytadan urinib ko'ring.")
+            except Exception:
+                pass
+    return wrapper
+
 # -----------------------------------------------------------------------
 # 💬 MOTIVATSION XABARLAR
 # -----------------------------------------------------------------------
@@ -992,7 +1006,7 @@ def show_main_menu(chat_id, uid=None):
         f"👋 *{name}*, xush kelibsiz!\n"
         f"{unvon} · {level}-daraja · 💰 {ball} ball\n\n"
         f"Rejalar, namoz, odatlar va orzularni *ilova* ichida boshqarasiz.\n"
-        f"Bu yerda esa tez ma'lumot olasiz 👇",
+        f"🎙 Yoki ovozli xabar yuboring: _«Ertaga soat 9 da yig'ilish»_ — kalendarga yozib qo'yaman.",
         reply_markup=markup,
         parse_mode="Markdown"
     )
@@ -4492,6 +4506,198 @@ def api_heatmap():
         pct = round(done / total * 100) if total > 0 else 0
         days.append({"date": ds, "total": total, "done": done, "pct": pct})
     return jsonify({"days": days})
+
+# -----------------------------------------------------------------------
+# 🎙 OVOZ BILAN BOSHQARISH (ElevenLabs Scribe — ovozdan matnga)
+# -----------------------------------------------------------------------
+# Kalit faqat Render → Environment → ELEVENLABS_API_KEY orqali beriladi.
+import urllib.error
+
+ELEVENLABS_API_KEY = os.environ.get('ELEVENLABS_API_KEY', '')
+ELEVENLABS_STT_MODEL = os.environ.get('ELEVENLABS_STT_MODEL', 'scribe_v1')
+VOICE_DAILY_LIMIT = 20          # bir foydalanuvchiga kuniga nechta ovozli xabar (xarajatni cheklash)
+VOICE_MAX_SECONDS = 60
+
+_UZ_MONTHS = {'yanvar': 1, 'fevral': 2, 'mart': 3, 'aprel': 4, 'may': 5, 'iyun': 6,
+              'iyul': 7, 'avgust': 8, 'sentabr': 9, 'oktabr': 10, 'noyabr': 11, 'dekabr': 12}
+_UZ_WEEKDAYS = {'dushanba': 0, 'seshanba': 1, 'chorshanba': 2, 'payshanba': 3,
+                'juma': 4, 'shanba': 5, 'yakshanba': 6}
+_voice_pending = {}   # token -> (uid, sana, matn, vaqt)
+_voice_count = {}     # (uid, sana) -> soni
+
+def elevenlabs_transcribe(audio_bytes, filename="voice.ogg", language="uzb"):
+    """ElevenLabs Scribe orqali ovozni matnga aylantiradi."""
+    def _call(lang):
+        boundary = "----vb" + hashlib.md5(os.urandom(8)).hexdigest()
+        def part(name, value):
+            return (f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n').encode()
+        body = part("model_id", ELEVENLABS_STT_MODEL)
+        if lang:
+            body += part("language_code", lang)
+        body += (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\n'
+                 f'Content-Type: audio/ogg\r\n\r\n').encode() + audio_bytes + f'\r\n--{boundary}--\r\n'.encode()
+        req = urllib.request.Request(
+            "https://api.elevenlabs.io/v1/speech-to-text", data=body, method="POST",
+            headers={"xi-api-key": ELEVENLABS_API_KEY,
+                     "Content-Type": f"multipart/form-data; boundary={boundary}"})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return (json.loads(r.read().decode("utf-8")).get("text") or "").strip()
+    try:
+        return _call(language)
+    except urllib.error.HTTPError as e:
+        if e.code in (400, 422) and language:
+            log.warning("Scribe til kodi qabul qilinmadi (%s), avtomatik aniqlash bilan qayta uriniladi", e.code)
+            return _call(None)
+        raise
+
+def _norm_uz(text):
+    t = text.lower()
+    for ch in "’‘ʻʼ`´":
+        t = t.replace(ch, "'")
+    return t
+
+def parse_voice_command(text, today):
+    """Matndan (niyat, sana, reja_matni) ajratadi. niyat: 'add' yoki 'list'.
+    Sana topilmasa None."""
+    t = _norm_uz(text)
+    sana = None
+    span = None
+
+    m = re.search(r"\bindinga\b|\bertadan keyin\b|\bertadan so'ng\b", t)
+    if m: sana, span = today + timedelta(days=2), m.span()
+    if not sana:
+        m = re.search(r"\bertaga\b", t)
+        if m: sana, span = today + timedelta(days=1), m.span()
+    if not sana:
+        m = re.search(r"\bbugun\b", t)
+        if m: sana, span = today, m.span()
+    if not sana:
+        mons = "|".join(_UZ_MONTHS)
+        m = re.search(r"\b(\d{1,2})[-\s]*(?:inchi|nchi)?\s*(" + mons + r")\w*", t)
+        if m:
+            day, mon = int(m.group(1)), _UZ_MONTHS[m.group(2)]
+            for year in (today.year, today.year + 1):
+                try:
+                    cand = datetime(year, mon, day).date()
+                except ValueError:
+                    break
+                if cand >= today:
+                    sana, span = cand, m.span()
+                    break
+    if not sana:
+        days = "|".join(sorted(_UZ_WEEKDAYS, key=len, reverse=True))
+        m = re.search(r"(?:\bkeyingi\s+)?\b(" + days + r")\w*(?:\s+kuni)?", t)
+        if m:
+            delta = (_UZ_WEEKDAYS[m.group(1)] - today.weekday()) % 7
+            sana, span = today + timedelta(days=delta or 7), m.span()
+
+    rest = t
+    if span:
+        rest = (t[:span[0]] + " " + t[span[1]:])
+    rest = re.sub(r"[.,!?;:]+", " ", rest)
+    rest = re.sub(r"\s+", " ", rest).strip()
+
+    is_list = ('reja' in t and any(w in t for w in ("ayt", "ko'rsat", "nima", "qaysi", "bormi", "ro'yxat")))
+    if is_list:
+        return 'list', sana or today, ''
+    if not rest:
+        return None, sana, ''
+    return 'add', sana, rest[:1].upper() + rest[1:]
+
+def _fmt_date(d):
+    return f"{d.day}-{list(_UZ_MONTHS)[d.month - 1]}"
+
+def _voice_cleanup():
+    cutoff = time.time() - 1800
+    for k in [k for k, v in _voice_pending.items() if v[3] < cutoff]:
+        _voice_pending.pop(k, None)
+
+@bot.message_handler(content_types=['voice', 'audio'])
+@safe_callback_msg
+def handle_voice(message):
+    uid = message.from_user.id
+    chat = message.chat.id
+    if not is_registered(uid):
+        bot.send_message(chat, "Avval /start bosib ro'yxatdan o'ting."); return
+    if not require_sub(uid, chat): return
+    if not ELEVENLABS_API_KEY:
+        bot.send_message(chat, "⚠️ Ovozli boshqaruv hali sozlanmagan (ELEVENLABS_API_KEY kerak)."); return
+    media = message.voice or message.audio
+    if getattr(media, 'duration', 0) and media.duration > VOICE_MAX_SECONDS:
+        bot.send_message(chat, f"⚠️ Ovozli xabar {VOICE_MAX_SECONDS} soniyadan oshmasin."); return
+    key = (uid, today_str())
+    if _voice_count.get(key, 0) >= VOICE_DAILY_LIMIT:
+        bot.send_message(chat, f"⚠️ Bugungi ovozli xabarlar limiti ({VOICE_DAILY_LIMIT} ta) tugadi."); return
+    _voice_count[key] = _voice_count.get(key, 0) + 1
+
+    wait = bot.send_message(chat, "🎙 Eshityapman...")
+    try:
+        finfo = bot.get_file(media.file_id)
+        audio = bot.download_file(finfo.file_path)
+        text = elevenlabs_transcribe(audio)
+    except Exception as e:
+        log.exception("Ovozni matnga aylantirib bo'lmadi: %s", e)
+        bot.edit_message_text("❌ Ovozni tushunib bo'lmadi. Qaytadan urinib ko'ring.", chat, wait.message_id)
+        return
+    if not text:
+        bot.edit_message_text("🤷 Hech narsa eshitilmadi. Aniqroq ayting.", chat, wait.message_id); return
+
+    intent, sana, plan_text = parse_voice_command(text, uz_time().date())
+    if intent == 'list':
+        conn = get_conn()
+        try:
+            rows = conn.execute("SELECT text,done FROM plans WHERE user_id=? AND sana=? ORDER BY id",
+                                (uid, sana.strftime("%Y-%m-%d"))).fetchall()
+        finally:
+            conn.close()
+        body = "\n".join(f"{'✅' if r['done'] else '•'} {r['text']}" for r in rows) or "Reja yo'q."
+        bot.edit_message_text(f"🎙 «{text}»\n\n📅 {_fmt_date(sana)} rejalari:\n{body}", chat, wait.message_id)
+        return
+    if intent != 'add':
+        bot.edit_message_text(f"🎙 «{text}»\n\n🤷 Buyruqni tushunmadim. Masalan: «Ertaga yig'ilishga borish».",
+                              chat, wait.message_id)
+        return
+
+    note = ""
+    if sana is None:
+        sana = uz_time().date()
+        note = "\n(Sana aytilmadi — bugunga yozaman)"
+    _voice_cleanup()
+    token = hashlib.md5(os.urandom(8)).hexdigest()[:10]
+    _voice_pending[token] = (uid, sana.strftime("%Y-%m-%d"), plan_text, time.time())
+    markup = types.InlineKeyboardMarkup()
+    markup.row(types.InlineKeyboardButton("✅ Saqlash", callback_data=f"vp_ok_{token}"),
+               types.InlineKeyboardButton("❌ Bekor", callback_data=f"vp_no_{token}"))
+    bot.edit_message_text(f"🎙 «{text}»\n\n📅 {_fmt_date(sana)}\n📝 {plan_text}{note}\n\nSaqlaymi?",
+                          chat, wait.message_id, reply_markup=markup)
+
+@bot.callback_query_handler(func=lambda c: c.data.startswith("vp_"))
+@safe_callback
+def cb_voice_confirm(call):
+    m = re.match(r'^vp_(ok|no)_([0-9a-f]+)$', call.data)
+    pending = _voice_pending.pop(m.group(2), None) if m else None
+    if not pending or pending[0] != call.from_user.id:
+        bot.answer_callback_query(call.id, "⚠️ Tugma eskirgan. Ovozli xabarni qayta yuboring.", show_alert=True)
+        return
+    if m.group(1) == 'no':
+        bot.answer_callback_query(call.id, "Bekor qilindi")
+        bot.edit_message_text("❌ Bekor qilindi.", call.message.chat.id, call.message.message_id)
+        return
+    uid, sana, plan_text, _ = pending
+    conn = get_conn()
+    try:
+        cnt = conn.execute("SELECT COUNT(*) FROM plans WHERE user_id=? AND sana=?", (uid, sana)).fetchone()[0]
+        if cnt >= 30:
+            bot.answer_callback_query(call.id, "Bir kunga 30 tadan ko'p reja mumkin emas", show_alert=True); return
+        conn.execute("INSERT INTO plans (user_id,sana,text,created) VALUES (?,?,?,?)",
+                     (uid, sana, plan_text, uz_time().strftime("%Y-%m-%d %H:%M")))
+        conn.commit()
+    finally:
+        conn.close()
+    bot.answer_callback_query(call.id, "✅ Saqlandi")
+    bot.edit_message_text(f"✅ Saqlandi: {_fmt_date(datetime.strptime(sana, '%Y-%m-%d'))} — {plan_text}\n"
+                          f"🔔 Shu kuni ertalab 06:00 da eslataman.",
+                          call.message.chat.id, call.message.message_id)
 
 # ---- Telegram webhook qo'llab-quvvatlash ----
 # WEBHOOK_URL sozlansa, Telegram webhook orqali ishlaydi (polling o'rniga).

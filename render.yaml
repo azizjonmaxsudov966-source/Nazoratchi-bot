@@ -12,6 +12,9 @@ services:
         sync: false
       - key: MINI_APP_URL
         sync: false
+      # Ovozli boshqarish uchun (ElevenLabs Speech-to-Text kaliti)
+      - key: ELEVENLABS_API_KEY
+        sync: false
       # Webhook rejimini yoqish uchun (tavsiya etiladi, always-on):
       # to'liq URL kiriting, masalan: https://sizning-app.onrender.com
       # Qolsa, bot avtomatik polling rejimida ishlaydi.
