@@ -57,7 +57,7 @@ body{font-family:var(--fn);font-size:15px;background:var(--bg);color:var(--t1);m
 
 /* NAV */
 .nav{position:fixed;bottom:0;left:0;right:0;z-index:90;display:flex;background:var(--bg);border-top:1px solid var(--b);padding-bottom:max(6px,env(safe-area-inset-bottom));transition:background .2s}
-.nav-btn{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:7px 4px 5px;color:var(--t3);font-size:10px;font-weight:500;cursor:pointer;border:none;background:none;font-family:var(--fn);transition:color .15s}
+.nav-btn{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:3px;padding:7px 1px 5px;color:var(--t3);font-size:9px;font-weight:500;cursor:pointer;border:none;background:none;font-family:var(--fn);transition:color .15s}
 .nav-btn.on{color:var(--ac)}
 .nav-icon{font-size:20px;line-height:1}
 
@@ -264,6 +264,21 @@ body{font-family:var(--fn);font-size:15px;background:var(--bg);color:var(--t1);m
 .plan-txt{flex:1;font-size:14px;word-break:break-word}
 .plan-del{cursor:pointer;font-size:14px;padding:2px 4px}
 
+/* XARAJATLAR */
+.exp-total{font-size:30px;font-weight:900;letter-spacing:-1px;line-height:1.1}
+.exp-total small{font-size:13px;font-weight:600;color:var(--t2);letter-spacing:0}
+.exp-cat-row{margin-bottom:10px}
+.exp-cat-top{display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px}
+.exp-cat-top span:last-child{color:var(--t2);font-weight:600}
+.exp-day{font-size:11px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:var(--t3);margin:12px 0 6px}
+.exp-item{display:flex;align-items:center;gap:11px;padding:10px 13px;background:var(--s1);border:1px solid var(--b);border-radius:var(--rs);margin-bottom:6px}
+.exp-em{font-size:20px;flex-shrink:0}
+.exp-info{flex:1;min-width:0}
+.exp-note{font-size:14px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.exp-catname{font-size:11px;color:var(--t3)}
+.exp-amt{font-size:14px;font-weight:700;color:var(--rd);flex-shrink:0}
+.exp-del{cursor:pointer;font-size:14px;padding:2px 4px;flex-shrink:0}
+
 /* FAB */
 .fab{position:fixed;bottom:76px;right:16px;z-index:200;width:50px;height:50px;border-radius:50%;background:var(--ac);border:none;color:var(--on-ac);font-size:24px;cursor:pointer;box-shadow:0 4px 16px rgba(var(--ac-r),.4);display:none;align-items:center;justify-content:center;transition:.15s}
 .fab:active{transform:scale(.92)}
@@ -373,6 +388,25 @@ body{font-family:var(--fn);font-size:15px;background:var(--bg);color:var(--t1);m
   <div id="rj-kunlik"></div>
   <div id="rj-haftalik" style="display:none"></div>
   <div id="rj-oylik" style="display:none"></div>
+</div>
+
+<!-- XARAJATLAR -->
+<div class="page" id="p-xarajat">
+  <div class="cal-head">
+    <div class="cal-nav" data-action="expPrev">‹</div>
+    <div class="cal-title" id="expMonthTitle">—</div>
+    <div class="cal-nav" data-action="expNext">›</div>
+  </div>
+  <div class="card">
+    <div class="card-lbl">Oylik xarajat</div>
+    <div class="exp-total" id="expTotal">0 <small>so'm</small></div>
+  </div>
+  <button class="add-btn" data-action="openExpense">+ Xarajat qo'shish</button>
+  <div class="card" id="expCatCard" style="display:none">
+    <div class="card-lbl">Kategoriyalar bo'yicha</div>
+    <div id="expCats"></div>
+  </div>
+  <div id="expList"></div>
 </div>
 
 <!-- NAMOZ -->
@@ -537,6 +571,7 @@ body{font-family:var(--fn);font-size:15px;background:var(--bg);color:var(--t1);m
 <nav class="nav">
   <button class="nav-btn on" data-page="today"><span class="nav-icon">🏠</span>Bugun</button>
   <button class="nav-btn" data-page="rejalar"><span class="nav-icon">📅</span>Rejalar</button>
+  <button class="nav-btn" data-page="xarajat"><span class="nav-icon">💸</span>Xarajat</button>
   <button class="nav-btn" data-page="namoz"><span class="nav-icon">🕌</span>Namoz</button>
   <button class="nav-btn" data-page="orzular"><span class="nav-icon">✨</span>Orzular</button>
   <button class="nav-btn" data-page="profil"><span class="nav-icon">🏆</span>Profil</button>
@@ -569,6 +604,31 @@ body{font-family:var(--fn);font-size:15px;background:var(--bg);color:var(--t1);m
     </div>
     <button class="mbtn" data-action="saveTask">✅ Qo'shish</button>
     <button class="mbtn ghost" data-close="m-task">Bekor qilish</button>
+  </div>
+</div>
+
+<!-- Xarajat qo'shish -->
+<div class="modal-ov" id="m-expense">
+  <div class="modal-box">
+    <div class="modal-handle"></div>
+    <div class="modal-title">💸 Xarajat qo'shish</div>
+    <div class="inp-g"><label class="inp-lbl">Summa (so'm)</label><input class="inp" type="number" inputmode="numeric" min="1" id="expAmount" placeholder="50000"></div>
+    <div class="inp-g"><label class="inp-lbl">Kategoriya</label>
+      <div class="chip-row" id="expCat">
+        <div class="chip on" data-val="oziq">🛒 Oziq-ovqat</div>
+        <div class="chip" data-val="transport">🚕 Transport</div>
+        <div class="chip" data-val="uy">🏠 Uy-joy</div>
+        <div class="chip" data-val="kiyim">👕 Kiyim</div>
+        <div class="chip" data-val="soglik">💊 Sog'liq</div>
+        <div class="chip" data-val="talim">📚 Ta'lim</div>
+        <div class="chip" data-val="kongil">🎮 Ko'ngilochar</div>
+        <div class="chip" data-val="boshqa">📦 Boshqa</div>
+      </div>
+    </div>
+    <div class="inp-g"><label class="inp-lbl">Izoh (ixtiyoriy)</label><input class="inp" id="expNoteInp" maxlength="100" placeholder="Masalan: non, taksi..."></div>
+    <div class="inp-g"><label class="inp-lbl">Sana</label><input class="inp" type="date" id="expDate"></div>
+    <button class="mbtn" data-action="saveExpense">✅ Saqlash</button>
+    <button class="mbtn ghost" data-close="m-expense">Bekor qilish</button>
   </div>
 </div>
 
@@ -806,6 +866,7 @@ function switchPage(page){
   if(fab) fab.classList.toggle('show',page==='orzular');
   if(page==='namoz') renderNamoz();
   if(page==='rejalar') renderReja();
+  if(page==='xarajat') loadExpenses();
   if(page==='orzular') loadDreams();
   if(page==='stat'){loadIntizom();loadHeatmap();if(_trendChart)loadTrend();}
   if(page==='profil'){switchProfilSub(curProfilSub);}
@@ -1388,6 +1449,74 @@ async function delPlan(id){
   catch(e){toast('❌ '+e.message);}
 }
 
+// ═══ XARAJATLAR ═══
+const EXP_CATS={
+  oziq:['🛒','Oziq-ovqat'],transport:['🚕','Transport'],uy:['🏠','Uy-joy'],kiyim:['👕','Kiyim'],
+  soglik:['💊','Sog\'liq'],talim:['📚','Ta\'lim'],kongil:['🎮','Ko\'ngilochar'],boshqa:['📦','Boshqa']
+};
+let expYear=null, expMonth=null;
+
+function fmtMoney(n){return String(Math.round(n||0)).replace(/\B(?=(\d{3})+(?!\d))/g,' ');}
+
+async function loadExpenses(){
+  const now=new Date();
+  if(expYear===null){expYear=now.getFullYear();expMonth=now.getMonth();}
+  $('expMonthTitle').textContent=MONTHS[expMonth]+' '+expYear;
+  const month=expYear+'-'+String(expMonth+1).padStart(2,'0');
+  try{
+    const d=await apiGet('/api/expenses',{month});
+    renderExpenses(d);
+  }catch(e){toast('❌ '+e.message);}
+}
+
+function renderExpenses(d){
+  $('expTotal').innerHTML=fmtMoney(d.total)+' <small>so\'m</small>';
+  const cats=Object.entries(d.by_category||{}).sort((a,b)=>b[1]-a[1]);
+  $('expCatCard').style.display=cats.length?'':'none';
+  $('expCats').innerHTML=cats.map(([k,v])=>{
+    const c=EXP_CATS[k]||EXP_CATS.boshqa, pct=d.total?Math.round(v/d.total*100):0;
+    return `<div class="exp-cat-row">
+      <div class="exp-cat-top"><span>${c[0]} ${c[1]}</span><span>${fmtMoney(v)} · ${pct}%</span></div>
+      <div class="pbar"><div class="pbar-f" style="width:${pct}%;background:var(--ac)"></div></div></div>`;
+  }).join('');
+  const items=d.items||[];
+  if(!items.length){
+    $('expList').innerHTML='<div class="empty"><div class="empty-icon">💸</div><div class="empty-txt">Bu oyda xarajat yo\'q</div></div>';
+    return;
+  }
+  let h='', last='';
+  items.forEach(it=>{
+    if(it.sana!==last){
+      last=it.sana; const dt=parseYmd(it.sana);
+      h+=`<div class="exp-day">${dt.getDate()} ${MONTHS[dt.getMonth()]}</div>`;
+    }
+    const c=EXP_CATS[it.category]||EXP_CATS.boshqa;
+    h+=`<div class="exp-item"><div class="exp-em">${c[0]}</div>
+      <div class="exp-info"><div class="exp-note">${esc(it.note||c[1])}</div><div class="exp-catname">${c[1]}</div></div>
+      <div class="exp-amt">−${fmtMoney(it.amount)}</div>
+      <div class="exp-del" data-action="delExpense" data-id="${it.id}">🗑</div></div>`;
+  });
+  $('expList').innerHTML=h;
+}
+
+function openExpense(){
+  $('expAmount').value=''; $('expNoteInp').value='';
+  $('expDate').value=ymd(new Date());
+  openModal('m-expense');
+}
+async function saveExpense(){
+  const amount=parseInt($('expAmount').value,10);
+  if(!amount||amount<=0){toast('❌ Summani kiriting!');return;}
+  try{
+    await apiPost('/api/expense/add',{amount,category:getChip('expCat')||'boshqa',note:($('expNoteInp').value||'').trim(),sana:$('expDate').value});
+    closeModal('m-expense'); toast('✅ Saqlandi'); loadExpenses();
+  }catch(e){toast('❌ '+e.message);}
+}
+async function delExpense(id){
+  try{await apiPost('/api/expense/delete',{id});loadExpenses();}
+  catch(e){toast('❌ '+e.message);}
+}
+
 // ═══ ACTIONS ═══
 async function toggleTask(id){
   try{await apiPost('/api/task/toggle',{id});await refresh();}
@@ -1588,6 +1717,11 @@ document.addEventListener('click',function(e){
     buyReward:()=>buyReward(id),
     buyItem:()=>buyItem(id),
     saveDayEnd:()=>saveDayEnd(),
+    expPrev:()=>{expMonth--;if(expMonth<0){expMonth=11;expYear--;}loadExpenses();},
+    expNext:()=>{expMonth++;if(expMonth>11){expMonth=0;expYear++;}loadExpenses();},
+    openExpense:()=>openExpense(),
+    saveExpense:()=>saveExpense(),
+    delExpense:()=>delExpense(id),
     rejaTab:()=>switchRejaTab(t.dataset.name),
     openDay:()=>openDay(t.dataset.date),
     savePlan:()=>savePlan(),

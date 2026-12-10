@@ -574,6 +574,17 @@ def init_db():
         created  TEXT
     )''')
 
+    # 💸 XARAJATLAR
+    c.execute('''CREATE TABLE IF NOT EXISTS expenses (
+        id       INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id  INTEGER NOT NULL,
+        sana     TEXT NOT NULL,
+        amount   INTEGER NOT NULL,
+        category TEXT DEFAULT 'boshqa',
+        note     TEXT DEFAULT '',
+        created  TEXT
+    )''')
+
     conn.commit()
 
     # 🔧 MIGRATSIYA — eski (allaqachon ishlab turgan) bazalarga yangi ustunlarni
@@ -603,6 +614,7 @@ def init_db():
         "CREATE INDEX IF NOT EXISTS idx_cycle_days_user_sana     ON cycle_days(user_id, sana)",
         "CREATE INDEX IF NOT EXISTS idx_plans_user_sana          ON plans(user_id, sana)",
         "CREATE INDEX IF NOT EXISTS idx_plans_sana_notified      ON plans(sana, notified)",
+        "CREATE INDEX IF NOT EXISTS idx_expenses_user_sana       ON expenses(user_id, sana)",
     ]
     for idx_sql in indexes:
         c.execute(idx_sql)
@@ -1179,7 +1191,7 @@ def cb_confirm_reset(call):
         conn = get_conn()
         tables = ['users','namoz_times','namoz_notify','namoz_stats','daily_tasks','weekly_tasks',
                   'habits','habit_logs','goals','rewards','avatar','user_items','user_challenges',
-                  'zikrs','zikr_logs','plans','dreams','cycle_days']
+                  'zikrs','zikr_logs','plans','dreams','cycle_days','expenses']
         for table in tables:
             conn.execute(f"DELETE FROM {table}")
         conn.commit()
@@ -4488,6 +4500,59 @@ def api_plan_delete():
     pid = (request.get_json(force=True, silent=True) or {}).get('id')
     conn = request_db()
     conn.execute("DELETE FROM plans WHERE id=? AND user_id=?", (pid, uid))
+    conn.commit()
+    return jsonify({"ok": True})
+
+# ---- 💸 Xarajatlar ----
+EXPENSE_CATEGORIES = ('oziq', 'transport', 'uy', 'kiyim', 'soglik', 'talim', 'kongil', 'boshqa')
+_MONTH_RE = re.compile(r'^\d{4}-(0[1-9]|1[0-2])$')
+EXPENSE_MAX_AMOUNT = 10**12
+
+@api.route('/api/expenses')
+def api_expenses():
+    uid = get_request_user()
+    if uid is None: return jsonify({"error": "unauthorized"}), 401
+    month = request.args.get('month') or today_str()[:7]
+    if not _MONTH_RE.match(month): return jsonify({"error": "invalid"}), 400
+    conn = request_db()
+    rows = conn.execute(
+        "SELECT id,sana,amount,category,note FROM expenses WHERE user_id=? AND sana LIKE ? ORDER BY sana DESC,id DESC",
+        (uid, month + '-%')).fetchall()
+    by_cat = {}
+    total = 0
+    for r in rows:
+        total += r['amount']
+        by_cat[r['category']] = by_cat.get(r['category'], 0) + r['amount']
+    return jsonify({"month": month, "total": total, "by_category": by_cat,
+                    "items": [dict(r) for r in rows]})
+
+@api.route('/api/expense/add', methods=['POST'])
+def api_expense_add():
+    uid = get_request_user()
+    if uid is None: return jsonify({"error": "unauthorized"}), 401
+    body = request.get_json(force=True, silent=True) or {}
+    try:
+        amount = int(body.get('amount'))
+    except (ValueError, TypeError):
+        return jsonify({"error": "invalid"}), 400
+    if amount <= 0 or amount > EXPENSE_MAX_AMOUNT: return jsonify({"error": "invalid"}), 400
+    category = body.get('category') if body.get('category') in EXPENSE_CATEGORIES else 'boshqa'
+    sana = body.get('sana') or today_str()
+    if not _valid_date(sana): return jsonify({"error": "invalid"}), 400
+    note = (body.get('note') or '').strip()[:100]
+    conn = request_db()
+    conn.execute("INSERT INTO expenses (user_id,sana,amount,category,note,created) VALUES (?,?,?,?,?,?)",
+                 (uid, sana, amount, category, note, uz_time().strftime("%Y-%m-%d %H:%M")))
+    conn.commit()
+    return jsonify({"ok": True})
+
+@api.route('/api/expense/delete', methods=['POST'])
+def api_expense_delete():
+    uid = get_request_user()
+    if uid is None: return jsonify({"error": "unauthorized"}), 401
+    eid = (request.get_json(force=True, silent=True) or {}).get('id')
+    conn = request_db()
+    conn.execute("DELETE FROM expenses WHERE id=? AND user_id=?", (eid, uid))
     conn.commit()
     return jsonify({"ok": True})
 
