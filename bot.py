@@ -549,6 +549,17 @@ def init_db():
         achieved_at TEXT
     )''')
 
+    # 📅 REJALAR (kalendar): aniq sanaga yozilgan rejalar, shu kuni 06:00 da eslatiladi
+    c.execute('''CREATE TABLE IF NOT EXISTS plans (
+        id       INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id  INTEGER NOT NULL,
+        sana     TEXT NOT NULL,
+        text     TEXT NOT NULL,
+        done     INTEGER DEFAULT 0,
+        notified INTEGER DEFAULT 0,
+        created  TEXT
+    )''')
+
     conn.commit()
 
     # 🔧 MIGRATSIYA — eski (allaqachon ishlab turgan) bazalarga yangi ustunlarni
@@ -576,6 +587,8 @@ def init_db():
         "CREATE INDEX IF NOT EXISTS idx_goals_user               ON goals(user_id)",
         "CREATE INDEX IF NOT EXISTS idx_namoz_notify_asked       ON namoz_notify(asked, notified_at)",
         "CREATE INDEX IF NOT EXISTS idx_cycle_days_user_sana     ON cycle_days(user_id, sana)",
+        "CREATE INDEX IF NOT EXISTS idx_plans_user_sana          ON plans(user_id, sana)",
+        "CREATE INDEX IF NOT EXISTS idx_plans_sana_notified      ON plans(sana, notified)",
     ]
     for idx_sql in indexes:
         c.execute(idx_sql)
@@ -1147,7 +1160,7 @@ def cb_confirm_reset(call):
         conn = get_conn()
         tables = ['users','namoz_times','namoz_notify','namoz_stats','daily_tasks','weekly_tasks',
                   'habits','habit_logs','goals','rewards','avatar','user_items','user_challenges',
-                  'zikrs','zikr_logs']
+                  'zikrs','zikr_logs','plans','dreams','cycle_days']
         for table in tables:
             conn.execute(f"DELETE FROM {table}")
         conn.commit()
@@ -3443,6 +3456,36 @@ def _run_scheduler_minute(now, current_time, conn):
         except Exception as e:
             log.debug("Xatolik (e'tiborga olinmadi): %s", e)
 
+    # 6b. KALENDAR REJALARI — shu kuni ertalab 06:00 da eslatma.
+    # Server 06:00 da uxlab qolgan bo'lsa ham, uyg'ongach (06:00 dan keyin)
+    # eslatilmagan rejalar yuboriladi. Bugun 06:00 dan KEYIN qo'shilgan
+    # rejalar eslatilmaydi (foydalanuvchi o'zi hozir yozgan).
+    if current_time >= "06:00":
+        today = now.strftime("%Y-%m-%d")
+        cutoff = today + " 06:00"
+        due = conn.execute(
+            "SELECT id,user_id,text FROM plans "
+            "WHERE sana=? AND notified=0 AND done=0 AND COALESCE(created,'') < ? ORDER BY id",
+            (today, cutoff)).fetchall()
+        by_user = {}
+        for p in due:
+            by_user.setdefault(p['user_id'], []).append(p)
+        for puid, items in by_user.items():
+            lines = "\n".join(f"• {it['text']}" for it in items)
+            try:
+                bot.send_message(puid, f"🌅 *Xayrli tong! Bugungi rejalaringiz:*\n\n{lines}",
+                                 parse_mode=None)
+                ids = [it['id'] for it in items]
+                conn.execute(f"UPDATE plans SET notified=1 WHERE id IN ({','.join('?'*len(ids))})", ids)
+                conn.commit()
+            except Exception as e:
+                log.warning("Reja eslatmasi yuborilmadi uid=%s: %s", puid, e)
+                # Foydalanuvchi botni bloklagan bo'lsa — qayta-qayta urinmaslik uchun belgilaymiz
+                if "blocked" in str(e).lower() or "deactivated" in str(e).lower() or "chat not found" in str(e).lower():
+                    ids = [it['id'] for it in items]
+                    conn.execute(f"UPDATE plans SET notified=1 WHERE id IN ({','.join('?'*len(ids))})", ids)
+                    conn.commit()
+
     # 7. CHALLENGE TEKSHIRUVI
     expired_challenges = conn.execute(
         "SELECT uc.id, uc.user_id, c.title, c.emoji, c.ball_reward, uc.start_date, uc.end_date "
@@ -3873,12 +3916,13 @@ def api_dream_delete():
 def api_task_add():
     uid = get_request_user()
     if uid is None: return jsonify({"error": "unauthorized"}), 401
-    body = request.get_json(force=True)
-    name = (body.get('name') or '').strip()
-    task_time = (body.get('time') or '').strip()
+    body = request.get_json(force=True) or {}
+    # Frontend task_name/task_time yuboradi; eski nomlar (name/time) ham qabul qilinadi
+    name = (body.get('task_name') or body.get('name') or '').strip()[:200]
+    task_time = (body.get('task_time') or body.get('time') or '').strip()
     category = body.get('category') or 'Umumiy'
     priority = body.get('priority') or 'oddiy'
-    if not name or not task_time: return jsonify({"error": "invalid"}), 400
+    if not name: return jsonify({"error": "invalid"}), 400
     conn = request_db()
     conn.execute("INSERT INTO daily_tasks (user_id,task_name,task_time,sana,source,category,priority) VALUES (?,?,?,?,'daily',?,?)",
                  (uid, name, task_time, today_str(), category, priority))
@@ -4000,7 +4044,7 @@ def api_namoz_mark():
     uid = get_request_user()
     if uid is None: return jsonify({"error": "unauthorized"}), 401
     body = request.get_json(force=True)
-    key = body.get('namoz'); holat_app = body.get('holat')
+    key = body.get('namoz') or body.get('key'); holat_app = body.get('holat')
     if key not in NAMOZ_KEY_MAP: return jsonify({"error": "invalid"}), 400
     namoz_nomi = NAMOZ_KEY_MAP[key]
     conn = request_db()
@@ -4327,6 +4371,65 @@ def api_store_buy():
         conn.execute("UPDATE avatar SET frame=? WHERE user_id=?", (item['item_key'], uid))
     elif item['item_type'] == 'badge':
         conn.execute("UPDATE avatar SET badge=? WHERE user_id=?", (item['item_key'], uid))
+    conn.commit()
+    return jsonify({"ok": True})
+
+# ---- 📅 Kalendar rejalari ----
+_DATE_RE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
+
+def _valid_date(s):
+    if not isinstance(s, str) or not _DATE_RE.match(s):
+        return False
+    try:
+        datetime.strptime(s, "%Y-%m-%d")
+        return True
+    except ValueError:
+        return False
+
+@api.route('/api/plans')
+def api_plans():
+    uid = get_request_user()
+    if uid is None: return jsonify({"error": "unauthorized"}), 401
+    d_from = request.args.get('from', ''); d_to = request.args.get('to', '')
+    if not (_valid_date(d_from) and _valid_date(d_to)): return jsonify({"error": "invalid"}), 400
+    conn = request_db()
+    rows = conn.execute(
+        "SELECT id,sana,text,done FROM plans WHERE user_id=? AND sana>=? AND sana<=? ORDER BY sana,id",
+        (uid, d_from, d_to)).fetchall()
+    return jsonify({"plans": [dict(r) for r in rows]})
+
+@api.route('/api/plan/add', methods=['POST'])
+def api_plan_add():
+    uid = get_request_user()
+    if uid is None: return jsonify({"error": "unauthorized"}), 401
+    body = request.get_json(force=True, silent=True) or {}
+    sana = body.get('sana'); text = (body.get('text') or '').strip()[:200]
+    if not _valid_date(sana) or not text: return jsonify({"error": "invalid"}), 400
+    conn = request_db()
+    cnt = conn.execute("SELECT COUNT(*) FROM plans WHERE user_id=? AND sana=?", (uid, sana)).fetchone()[0]
+    if cnt >= 30: return jsonify({"error": "limit"}), 400
+    conn.execute("INSERT INTO plans (user_id,sana,text,created) VALUES (?,?,?,?)",
+                 (uid, sana, text, uz_time().strftime("%Y-%m-%d %H:%M")))
+    conn.commit()
+    return jsonify({"ok": True})
+
+@api.route('/api/plan/toggle', methods=['POST'])
+def api_plan_toggle():
+    uid = get_request_user()
+    if uid is None: return jsonify({"error": "unauthorized"}), 401
+    pid = (request.get_json(force=True, silent=True) or {}).get('id')
+    conn = request_db()
+    conn.execute("UPDATE plans SET done = 1 - done WHERE id=? AND user_id=?", (pid, uid))
+    conn.commit()
+    return jsonify({"ok": True})
+
+@api.route('/api/plan/delete', methods=['POST'])
+def api_plan_delete():
+    uid = get_request_user()
+    if uid is None: return jsonify({"error": "unauthorized"}), 401
+    pid = (request.get_json(force=True, silent=True) or {}).get('id')
+    conn = request_db()
+    conn.execute("DELETE FROM plans WHERE id=? AND user_id=?", (pid, uid))
     conn.commit()
     return jsonify({"ok": True})
 

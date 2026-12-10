@@ -238,6 +238,32 @@ body{font-family:var(--fn);font-size:15px;background:var(--bg);color:var(--t1);m
 .hm-cell.l3{background:rgba(var(--ac-r),.75)}
 .hm-cell.l4{background:var(--ac)}
 
+/* REJALAR / KALENDAR */
+.cal-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.cal-title{font-size:15px;font-weight:700}
+.cal-nav{width:34px;height:34px;border-radius:50%;background:var(--s2);border:1px solid var(--b);color:var(--t1);font-size:16px;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin-bottom:10px}
+.cal-wd{text-align:center;font-size:10px;font-weight:700;color:var(--t3);padding-bottom:2px}
+.cal-day{aspect-ratio:1;display:flex;align-items:center;justify-content:center;background:var(--s1);border:1px solid var(--b);border-radius:var(--rs);font-size:13px;font-weight:500;cursor:pointer}
+.cal-day.other{opacity:.3}
+.cal-day.today{border-color:var(--ac);font-weight:800}
+.cal-day.has{background:rgba(var(--rd-r),.25);border-color:var(--rd);color:var(--rd);font-weight:800}
+.cal-legend{font-size:11px;color:var(--t3);display:flex;align-items:center;gap:6px;margin-bottom:10px}
+.cal-dot{width:10px;height:10px;border-radius:3px;background:rgba(var(--rd-r),.4);border:1px solid var(--rd)}
+.wk-day{background:var(--s1);border:1px solid var(--b);border-radius:var(--rs);padding:11px 13px;margin-bottom:6px;cursor:pointer}
+.wk-day.today{border-color:var(--ac)}
+.wk-day.has{border-color:var(--rd)}
+.wk-top{display:flex;justify-content:space-between;font-size:13px;font-weight:700;margin-bottom:2px}
+.wk-top span:last-child{font-size:11px;color:var(--t3);font-weight:500}
+.wk-plan{font-size:13px;color:var(--t2);padding:2px 0}
+.wk-plan.done{text-decoration:line-through;color:var(--t3)}
+.plan-item{display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--s2);border:1px solid var(--b);border-radius:var(--rs);margin-bottom:6px}
+.plan-chk{width:22px;height:22px;flex-shrink:0;background:var(--s3);border:1.5px solid var(--b);border-radius:5px;display:flex;align-items:center;justify-content:center;font-size:11px;cursor:pointer}
+.plan-item.done .plan-chk{background:rgba(var(--gr-r),.15);border-color:var(--gr);color:var(--gr)}
+.plan-item.done .plan-txt{text-decoration:line-through;color:var(--t3)}
+.plan-txt{flex:1;font-size:14px;word-break:break-word}
+.plan-del{cursor:pointer;font-size:14px;padding:2px 4px}
+
 /* FAB */
 .fab{position:fixed;bottom:76px;right:16px;z-index:200;width:50px;height:50px;border-radius:50%;background:var(--ac);border:none;color:var(--on-ac);font-size:24px;cursor:pointer;box-shadow:0 4px 16px rgba(var(--ac-r),.4);display:none;align-items:center;justify-content:center;transition:.15s}
 .fab:active{transform:scale(.92)}
@@ -326,6 +352,18 @@ body{font-family:var(--fn);font-size:15px;background:var(--bg);color:var(--t1);m
   </div>
   <div id="tdHabits"></div>
   <button class="add-btn" data-modal="habit">+ Odat qo'shish</button>
+</div>
+
+<!-- REJALAR -->
+<div class="page" id="p-rejalar">
+  <div class="tabs" id="rejaTabs">
+    <div class="tab on" data-action="rejaTab" data-name="kunlik">📋 Kunlik</div>
+    <div class="tab" data-action="rejaTab" data-name="haftalik">📆 Haftalik</div>
+    <div class="tab" data-action="rejaTab" data-name="oylik">🗓 Oylik</div>
+  </div>
+  <div id="rj-kunlik"></div>
+  <div id="rj-haftalik" style="display:none"></div>
+  <div id="rj-oylik" style="display:none"></div>
 </div>
 
 <!-- NAMOZ -->
@@ -489,6 +527,7 @@ body{font-family:var(--fn);font-size:15px;background:var(--bg);color:var(--t1);m
 <!-- NAV -->
 <nav class="nav">
   <button class="nav-btn on" data-page="today"><span class="nav-icon">🏠</span>Bugun</button>
+  <button class="nav-btn" data-page="rejalar"><span class="nav-icon">📅</span>Rejalar</button>
   <button class="nav-btn" data-page="namoz"><span class="nav-icon">🕌</span>Namoz</button>
   <button class="nav-btn" data-page="orzular"><span class="nav-icon">✨</span>Orzular</button>
   <button class="nav-btn" data-page="profil"><span class="nav-icon">🏆</span>Profil</button>
@@ -521,6 +560,20 @@ body{font-family:var(--fn);font-size:15px;background:var(--bg);color:var(--t1);m
     </div>
     <button class="mbtn" data-action="saveTask">✅ Qo'shish</button>
     <button class="mbtn ghost" data-close="m-task">Bekor qilish</button>
+  </div>
+</div>
+
+<!-- Kun rejalari (kalendar) -->
+<div class="modal-ov" id="m-day">
+  <div class="modal-box">
+    <div class="modal-handle"></div>
+    <div class="modal-title" id="dayTitle">📅 Kun rejalari</div>
+    <div id="dayList"></div>
+    <div class="inp-g"><label class="inp-lbl">Sana</label><input class="inp" type="date" id="planDate"></div>
+    <div class="inp-g"><label class="inp-lbl">Reja</label><input class="inp" id="planText" maxlength="200" placeholder="Reja matni..."></div>
+    <div style="font-size:12px;color:var(--t3);margin-bottom:10px">🔔 Shu kuni ertalab 06:00 da eslatiladi</div>
+    <button class="mbtn" data-action="savePlan">✅ Saqlash</button>
+    <button class="mbtn ghost" data-close="m-day">Yopish</button>
   </div>
 </div>
 
@@ -731,6 +784,7 @@ function switchPage(page){
   const fab=$('fab');
   if(fab) fab.classList.toggle('show',page==='orzular');
   if(page==='namoz') renderNamoz();
+  if(page==='rejalar') renderReja();
   if(page==='orzular') loadDreams();
   if(page==='stat'){loadIntizom();loadHeatmap();if(_trendChart)loadTrend();}
   if(page==='profil'){switchProfilSub(curProfilSub);}
@@ -771,6 +825,7 @@ function renderAll(){
   renderToday();
   renderNamoz();
   renderSettings();
+  if(curPage==='rejalar') renderReja();
 }
 
 function renderHeader(){
@@ -1167,6 +1222,151 @@ async function loadTrend(){
   }catch(e){}
 }
 
+// ═══ REJALAR: kunlik / haftalik / oylik (kalendar) ═══
+const MONTHS=['Yanvar','Fevral','Mart','Aprel','May','Iyun','Iyul','Avgust','Sentabr','Oktabr','Noyabr','Dekabr'];
+const WDAYS=['Du','Se','Ch','Pa','Ju','Sh','Ya'];
+let rejaTab='kunlik', calYear=null, calMonth=null, weekStart=null, planList=[];
+
+function ymd(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function parseYmd(s){const p=s.split('-').map(Number);return new Date(p[0],p[1]-1,p[2]);}
+function addDays(d,n){const x=new Date(d.getFullYear(),d.getMonth(),d.getDate());x.setDate(x.getDate()+n);return x;}
+function mondayOf(d){return addDays(d,-((d.getDay()+6)%7));}
+function plansOn(s){return planList.filter(p=>p.sana===s);}
+
+async function loadPlans(from,to){
+  try{
+    const r=await apiGet('/api/plans',{from:ymd(from),to:ymd(to)});
+    const f=ymd(from),t=ymd(to);
+    planList=planList.filter(p=>p.sana<f||p.sana>t).concat(r.plans||[]);
+  }catch(e){toast('❌ '+e.message);}
+}
+
+function switchRejaTab(name){
+  rejaTab=name;
+  ['kunlik','haftalik','oylik'].forEach(n=>{const el=$('rj-'+n);if(el)el.style.display=n===name?'':'none';});
+  document.querySelectorAll('#rejaTabs .tab').forEach(t=>t.classList.toggle('on',t.dataset.name===name));
+  renderReja();
+}
+
+async function renderReja(){
+  const today=new Date();
+  if(calYear===null){calYear=today.getFullYear();calMonth=today.getMonth();}
+  if(!weekStart) weekStart=mondayOf(today);
+  if(rejaTab==='kunlik'){
+    await loadPlans(today,today); renderRejaKunlik();
+  } else if(rejaTab==='haftalik'){
+    await loadPlans(weekStart,addDays(weekStart,6)); renderRejaHaftalik();
+  } else {
+    const gs=mondayOf(new Date(calYear,calMonth,1));
+    await loadPlans(gs,addDays(gs,41)); renderRejaOylik();
+  }
+}
+
+function planRow(p){
+  return `<div class="plan-item${p.done?' done':''}">
+    <div class="plan-chk" data-action="togglePlan" data-id="${p.id}">${p.done?'✓':''}</div>
+    <div class="plan-txt">${esc(p.text)}</div>
+    <div class="plan-del" data-action="delPlan" data-id="${p.id}">🗑</div>
+  </div>`;
+}
+
+function renderRejaKunlik(){
+  const tasks=(S&&S.daily_tasks)||[];
+  const todayS=ymd(new Date());
+  const plans=plansOn(todayS);
+  let h='<div class="sec-head"><div class="sec-title">⏰ Vaqtli vazifalar</div><div class="sec-badge">'+tasks.filter(t=>t.status==1).length+'/'+tasks.length+'</div></div>';
+  h+=tasks.length?tasks.map(t=>{
+    const d=t.status==1||t.status=='1';
+    return `<div class="task-item${d?' done':''}" data-action="toggleTask" data-id="${t.id}">
+      <div class="task-chk">${d?'✓':''}</div>
+      <div class="task-info"><div class="task-name">${esc(t.task_name)}</div><div class="task-meta">${esc(t.category||'')}</div></div>
+      <div class="task-time">${t.task_time||''}</div></div>`;
+  }).join(''):'<div class="empty"><div class="empty-txt">Vazifa yo\'q</div></div>';
+  h+='<button class="add-btn" data-modal="task">+ Vazifa qo\'shish</button>';
+  h+='<div class="sec-head" style="margin-top:6px"><div class="sec-title">📅 Bugungi kalendar rejalari</div><div class="sec-badge">'+plans.length+'</div></div>';
+  h+=plans.length?plans.map(planRow).join(''):'<div class="empty"><div class="empty-txt">Bugunga reja yo\'q</div></div>';
+  h+='<button class="add-btn" data-action="openDay" data-date="'+todayS+'">+ Kalendar rejasi qo\'shish</button>';
+  $('rj-kunlik').innerHTML=h;
+}
+
+function renderRejaHaftalik(){
+  const todayS=ymd(new Date());
+  const end=addDays(weekStart,6);
+  let h=`<div class="cal-head">
+    <div class="cal-nav" data-action="weekPrev">‹</div>
+    <div class="cal-title">${weekStart.getDate()} ${MONTHS[weekStart.getMonth()]} – ${end.getDate()} ${MONTHS[end.getMonth()]}</div>
+    <div class="cal-nav" data-action="weekNext">›</div></div>`;
+  for(let i=0;i<7;i++){
+    const d=addDays(weekStart,i), s=ymd(d), ps=plansOn(s);
+    h+=`<div class="wk-day${s===todayS?' today':''}${ps.length?' has':''}" data-action="openDay" data-date="${s}">
+      <div class="wk-top"><span>${WDAYS[i]}, ${d.getDate()} ${MONTHS[d.getMonth()]}</span><span>${ps.length?ps.length+' ta reja':'+ qo\'shish'}</span></div>
+      ${ps.map(p=>'<div class="wk-plan'+(p.done?' done':'')+'">• '+esc(p.text)+'</div>').join('')}
+    </div>`;
+  }
+  $('rj-haftalik').innerHTML=h;
+}
+
+function renderRejaOylik(){
+  const todayS=ymd(new Date());
+  const gs=mondayOf(new Date(calYear,calMonth,1));
+  let h=`<div class="cal-head">
+    <div class="cal-nav" data-action="calPrev">‹</div>
+    <div class="cal-title">${MONTHS[calMonth]} ${calYear}</div>
+    <div class="cal-nav" data-action="calNext">›</div></div>
+    <div class="cal-grid">${WDAYS.map(w=>'<div class="cal-wd">'+w+'</div>').join('')}`;
+  for(let i=0;i<42;i++){
+    const d=addDays(gs,i), s=ymd(d);
+    const cls=['cal-day'];
+    if(d.getMonth()!==calMonth) cls.push('other');
+    if(s===todayS) cls.push('today');
+    if(plansOn(s).length) cls.push('has');
+    h+=`<div class="${cls.join(' ')}" data-action="openDay" data-date="${s}">${d.getDate()}</div>`;
+  }
+  h+='</div><div class="cal-legend"><span class="cal-dot"></span> Rejasi bor kun · kunni bosib reja qo\'shing</div>';
+  h+='<button class="add-btn" data-action="openDay" data-date="'+todayS+'">+ Sana bo\'yicha reja qo\'shish</button>';
+  $('rj-oylik').innerHTML=h;
+}
+
+function renderDayList(){
+  const s=$('planDate').value;
+  const ps=s?plansOn(s):[];
+  const d=s?parseYmd(s):null;
+  $('dayTitle').textContent=d?('📅 '+d.getDate()+' '+MONTHS[d.getMonth()]+' '+d.getFullYear()):'📅 Kun rejalari';
+  $('dayList').innerHTML=ps.length?ps.map(planRow).join(''):'<div class="empty" style="padding:12px"><div class="empty-txt">Bu kunga reja yo\'q</div></div>';
+}
+
+async function openDay(s){
+  $('planDate').value=s;
+  $('planText').value='';
+  await loadPlans(parseYmd(s),parseYmd(s));
+  renderDayList();
+  openModal('m-day');
+}
+
+async function savePlan(){
+  const s=$('planDate').value, text=($('planText').value||'').trim();
+  if(!s){toast('❌ Sanani tanlang!');return;}
+  if(!text){toast('❌ Reja matnini yozing!');return;}
+  try{
+    await apiPost('/api/plan/add',{sana:s,text});
+    $('planText').value='';
+    await loadPlans(parseYmd(s),parseYmd(s));
+    renderDayList(); renderReja();
+    toast('✅ Saqlandi');
+  }catch(e){toast(e.message==='limit'?'❌ Bir kunga 30 tadan ko\'p reja mumkin emas':'❌ '+e.message);}
+}
+async function togglePlan(id){
+  try{await apiPost('/api/plan/toggle',{id});const s=$('planDate').value;
+    const p=planList.find(x=>x.id===id); const day=p?p.sana:s;
+    await loadPlans(parseYmd(day),parseYmd(day)); renderDayList(); renderReja();}
+  catch(e){toast('❌ '+e.message);}
+}
+async function delPlan(id){
+  try{await apiPost('/api/plan/delete',{id});
+    planList=planList.filter(x=>x.id!==id); renderDayList(); renderReja();}
+  catch(e){toast('❌ '+e.message);}
+}
+
 // ═══ ACTIONS ═══
 async function toggleTask(id){
   try{await apiPost('/api/task/toggle',{id});await refresh();}
@@ -1367,10 +1567,27 @@ document.addEventListener('click',function(e){
     buyReward:()=>buyReward(id),
     buyItem:()=>buyItem(id),
     saveDayEnd:()=>saveDayEnd(),
+    rejaTab:()=>switchRejaTab(t.dataset.name),
+    openDay:()=>openDay(t.dataset.date),
+    savePlan:()=>savePlan(),
+    togglePlan:()=>togglePlan(id),
+    delPlan:()=>delPlan(id),
+    calPrev:()=>{calMonth--;if(calMonth<0){calMonth=11;calYear--;}renderReja();},
+    calNext:()=>{calMonth++;if(calMonth>11){calMonth=0;calYear++;}renderReja();},
+    weekPrev:()=>{weekStart=addDays(weekStart,-7);renderReja();},
+    weekNext:()=>{weekStart=addDays(weekStart,7);renderReja();},
   };
   if(A[action]) A[action]();
 });
 
+
+// Sana o'zgarsa — shu kun rejalari ro'yxatini yangilaymiz
+document.addEventListener('change',async function(e){
+  if(e.target.id==='planDate'&&e.target.value){
+    const d=parseYmd(e.target.value);
+    await loadPlans(d,d); renderDayList();
+  }
+});
 
 // Backdrop tap — modal yopish
 document.addEventListener('click',function(e){
