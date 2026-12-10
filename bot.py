@@ -598,6 +598,8 @@ def init_db():
     _add_column_if_missing('users', 'gender', "gender TEXT DEFAULT NULL")
     _add_column_if_missing('users', 'theme', "theme TEXT DEFAULT 'dark'")
     _add_column_if_missing('users', 'day_end_time', "day_end_time TEXT DEFAULT '22:00'")
+    # 💸 kirim/chiqim: eski yozuvlar avtomatik 'chiqim' bo'lib qoladi
+    _add_column_if_missing('expenses', 'kind', "kind TEXT DEFAULT 'chiqim'")
 
     # 🚀 INDEKSLAR — eng ko'p ishlatiladigan so'rovlarni tezlashtiradi.
     # CREATE INDEX IF NOT EXISTS xavfsiz — mavjud bo'lsa o'tkazib yuboradi.
@@ -4505,6 +4507,8 @@ def api_plan_delete():
 
 # ---- 💸 Xarajatlar ----
 EXPENSE_CATEGORIES = ('oziq', 'transport', 'uy', 'kiyim', 'soglik', 'talim', 'kongil', 'boshqa')
+INCOME_CATEGORIES = ('maosh', 'biznes', 'sotuv', 'sovga', 'qarz_qaytdi', 'boshqa_kirim')
+_KIND_CATS = {'chiqim': EXPENSE_CATEGORIES, 'kirim': INCOME_CATEGORIES}
 _MONTH_RE = re.compile(r'^\d{4}-(0[1-9]|1[0-2])$')
 EXPENSE_MAX_AMOUNT = 10**12
 
@@ -4516,14 +4520,19 @@ def api_expenses():
     if not _MONTH_RE.match(month): return jsonify({"error": "invalid"}), 400
     conn = request_db()
     rows = conn.execute(
-        "SELECT id,sana,amount,category,note FROM expenses WHERE user_id=? AND sana LIKE ? ORDER BY sana DESC,id DESC",
+        "SELECT id,sana,amount,category,note,COALESCE(kind,'chiqim') AS kind FROM expenses "
+        "WHERE user_id=? AND sana LIKE ? ORDER BY sana DESC,id DESC",
         (uid, month + '-%')).fetchall()
-    by_cat = {}
-    total = 0
+    totals = {'kirim': 0, 'chiqim': 0}
+    by_cat = {'kirim': {}, 'chiqim': {}}
     for r in rows:
-        total += r['amount']
-        by_cat[r['category']] = by_cat.get(r['category'], 0) + r['amount']
-    return jsonify({"month": month, "total": total, "by_category": by_cat,
+        k = r['kind'] if r['kind'] in totals else 'chiqim'
+        totals[k] += r['amount']
+        by_cat[k][r['category']] = by_cat[k].get(r['category'], 0) + r['amount']
+    return jsonify({"month": month,
+                    "income": totals['kirim'], "expense": totals['chiqim'],
+                    "balance": totals['kirim'] - totals['chiqim'],
+                    "by_category": by_cat,
                     "items": [dict(r) for r in rows]})
 
 @api.route('/api/expense/add', methods=['POST'])
@@ -4536,13 +4545,15 @@ def api_expense_add():
     except (ValueError, TypeError):
         return jsonify({"error": "invalid"}), 400
     if amount <= 0 or amount > EXPENSE_MAX_AMOUNT: return jsonify({"error": "invalid"}), 400
-    category = body.get('category') if body.get('category') in EXPENSE_CATEGORIES else 'boshqa'
+    kind = body.get('kind') if body.get('kind') in _KIND_CATS else 'chiqim'
+    cats = _KIND_CATS[kind]
+    category = body.get('category') if body.get('category') in cats else cats[-1]
     sana = body.get('sana') or today_str()
     if not _valid_date(sana): return jsonify({"error": "invalid"}), 400
     note = (body.get('note') or '').strip()[:100]
     conn = request_db()
-    conn.execute("INSERT INTO expenses (user_id,sana,amount,category,note,created) VALUES (?,?,?,?,?,?)",
-                 (uid, sana, amount, category, note, uz_time().strftime("%Y-%m-%d %H:%M")))
+    conn.execute("INSERT INTO expenses (user_id,sana,amount,category,note,kind,created) VALUES (?,?,?,?,?,?,?)",
+                 (uid, sana, amount, category, note, kind, uz_time().strftime("%Y-%m-%d %H:%M")))
     conn.commit()
     return jsonify({"ok": True})
 
